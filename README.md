@@ -8,6 +8,9 @@ Personal collection of MCP servers for use with Claude Code.
 |--------|-----------|-------|
 | **Jira** | [`jira/`](jira/README.md) | `search_issues`, `get_issue` |
 | **Confluence** | [`confluence/`](confluence/README.md) | `search_pages`, `get_page`, `list_spaces` |
+| **GitHub** | [`github/`](github/README.md) | `search_repos`, `get_repo`, `get_file`, `list_issues`, `get_issue`, `list_pull_requests`, `get_pull_request`, `search_code` |
+| **Ponymail** | [`ponymail/`](ponymail/README.md) | `search_emails`, `get_email`, `get_list_stats`, `list_threads` |
+| **Slack** | [`slack/`](slack/README.md) | `search_messages`, `list_channels`, `get_channel_history`, `get_thread`, `get_user` |
 
 ## Conventions
 
@@ -39,6 +42,27 @@ Add servers to your settings (global `~/.claude/settings.json` or project `.clau
         "CONFLUENCE_BASE_URL": "https://confluence.yourcompany.com",
         "CONFLUENCE_PAT": "your-token"
       }
+    },
+    "github": {
+      "command": "uv",
+      "args": ["run", "python", "/path/to/MCPs/github/server.py"],
+      "env": {
+        "GITHUB_PAT": "your-token"
+      }
+    },
+    "ponymail": {
+      "command": "uv",
+      "args": ["run", "python", "/path/to/MCPs/ponymail/server.py"],
+      "env": {
+        "PONYMAIL_BASE_URL": "https://lists.yourorg.org"
+      }
+    },
+    "slack": {
+      "command": "uv",
+      "args": ["run", "python", "/path/to/MCPs/slack/server.py"],
+      "env": {
+        "SLACK_TOKEN": "xoxp-your-token"
+      }
     }
   }
 }
@@ -51,6 +75,9 @@ Before using any server, install its dependencies by running `uv sync` inside th
 ```sh
 cd jira && uv sync
 cd confluence && uv sync
+cd github && uv sync
+cd ponymail && uv sync
+cd slack && uv sync
 ```
 
 This generates the virtual environment that `uv run` uses when Claude spawns the server.
@@ -76,6 +103,27 @@ Edit `~/Library/Application Support/Claude/claude_desktop_config.json` (create i
       "env": {
         "CONFLUENCE_BASE_URL": "https://confluence.yourcompany.com",
         "CONFLUENCE_PAT": "your-token"
+      }
+    },
+    "github": {
+      "command": "uv",
+      "args": ["run", "python", "/path/to/MCPs/github/server.py"],
+      "env": {
+        "GITHUB_PAT": "your-token"
+      }
+    },
+    "ponymail": {
+      "command": "uv",
+      "args": ["run", "python", "/path/to/MCPs/ponymail/server.py"],
+      "env": {
+        "PONYMAIL_BASE_URL": "https://lists.yourorg.org"
+      }
+    },
+    "slack": {
+      "command": "uv",
+      "args": ["run", "python", "/path/to/MCPs/slack/server.py"],
+      "env": {
+        "SLACK_TOKEN": "xoxp-your-token"
       }
     }
   }
