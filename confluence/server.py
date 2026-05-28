@@ -12,6 +12,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# /// script
+# dependencies = [
+#   "mcp[cli]>=1.2.0",
+#   "httpx>=0.27.0"
+# ]
+# ///
+
 """
 Confluence MCP Server
 Read-only access to Confluence pages and spaces over stdio transport for use with Claude Code.

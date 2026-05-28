@@ -12,6 +12,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# /// script
+# dependencies = [
+#   "mcp[cli]>=1.2.0",
+#   "httpx>=0.27.0"
+# ]
+# ///
+
 """
 Jira Data Center MCP Server
 Exposes JQL search as a tool over stdio transport for use with Claude Code.
