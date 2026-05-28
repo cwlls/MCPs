@@ -136,6 +136,16 @@ async def get_repo(owner: str, repo: str) -> str:
         "license": (r.get("license") or {}).get("spdx_id"),
     }, indent=2)
 
+@mcp.tool()
+async def list_branches(owner: str, repo: str, max_results: int = 100) -> str:
+    """List branches for a GitHub repository."""
+    max_results = min(max(1, max_results), 100)
+    try:
+        data = await _get(f"/repos/{owner}/{repo}/branches", {"per_page": max_results})
+    except Exception as e:
+        return _err(e)
+    branches = [{"name": b["name"], "sha": b["commit"]["sha"]} for b in data]
+    return json.dumps({"count": len(branches), "branches": branches}, indent=2)
 
 @mcp.tool()
 async def get_file(owner: str, repo: str, path: str, ref: str = "") -> str:
