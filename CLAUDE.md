@@ -35,3 +35,6 @@ Each MCP lives in its own subdirectory with a self-contained Python package (pyp
 |-----------|-------------|
 | `jira/`   | Jira Data Center — JQL search (`search_issues`) and issue detail retrieval (`get_issue`) via REST API v2. Auth: basic auth or PAT. |
 | `confluence/` | Confluence (Data Center or Cloud) — CQL page search (`search_pages`), page content retrieval (`get_page`), and space listing (`list_spaces`). Auth: basic auth or PAT. |
+| `github/`     | GitHub — repo search, repo/file/issue/PR retrieval, and code search. Read-only. Auth: PAT (`GITHUB_PAT`). |
+| `ponymail/`   | Apache Ponymail Foal — mailing list email search, full email retrieval, list stats, and thread listing. Read-only. Auth: none (public archives). Config: `PONYMAIL_BASE_URL`. |
+| `slack/`      | Slack — message search, channel listing, channel history, thread retrieval, and user lookup. Read-only. Auth: User Token (`xoxp-`) or Bot Token (`xoxb-`). Note: `search_messages` requires a User Token with `search:read`. |
