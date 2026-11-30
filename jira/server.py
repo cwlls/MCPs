@@ -14,7 +14,7 @@
 
 # /// script
 # dependencies = [
-#   "mcp[cli]>=1.2.0",
+#   "mcp[cli]>=1.2.0,<2",
 #   "httpx>=0.27.0"
 # ]
 # ///
@@ -32,6 +32,7 @@ import hashlib
 import logging
 import threading
 from collections import deque
+from urllib.parse import quote
 
 import httpx
 from mcp.server.fastmcp import FastMCP
@@ -188,6 +189,22 @@ def _consume_confirmation(token: str, payload: dict) -> dict | None:
     return None
 
 
+_STANDARD_SEARCH_FIELDS = {
+    "summary", "status", "assignee", "priority", "issuetype", "created", "updated",
+}
+
+
+def _simplify_field(value):
+    """Reduce a Jira field value to something readable (name/value/key)."""
+    if isinstance(value, list):
+        return [_simplify_field(v) for v in value]
+    if isinstance(value, dict):
+        for k in ("displayName", "name", "value", "key"):
+            if k in value:
+                return value[k]
+    return value
+
+
 @mcp.tool()
 async def search_issues(
     jql: str,
@@ -201,7 +218,9 @@ async def search_issues(
         jql: A JQL query string, e.g. 'project = MYPROJ AND status = "In Progress"'
         max_results: Maximum number of issues to return (default 50, max 1000)
         fields: Comma-separated list of fields to include in results.
-                Defaults to: summary, status, assignee, priority, issuetype, created, updated
+                Defaults to: summary, status, assignee, priority, issuetype, created, updated.
+                Any other field you list (e.g. 'labels,resolution,customfield_12345')
+                is added to each result; '*all' includes every non-empty field.
 
     Returns:
         JSON string with matching issues and their requested fields.
@@ -240,6 +259,9 @@ async def search_issues(
     except httpx.RequestError as e:
         return json.dumps({"error": f"Request failed: {str(e)}"})
 
+    requested = [x.strip() for x in fields.split(",") if x.strip()]
+    want_all = any(x.startswith("*") for x in requested)
+
     # Flatten the response into a concise format
     issues = []
     for item in data.get("issues", []):
@@ -254,6 +276,15 @@ async def search_issues(
             "created": f.get("created"),
             "updated": f.get("updated"),
         }
+        # Pass through any other requested fields (e.g. labels, resolution,
+        # customfield_12345) so the `fields` argument actually takes effect.
+        extra_names = (
+            [k for k, v in f.items() if v not in (None, [], "")]
+            if want_all else [x for x in requested if not x.startswith("*")]
+        )
+        for name in extra_names:
+            if name not in _STANDARD_SEARCH_FIELDS and name in f:
+                issue[name] = _simplify_field(f[name])
         issues.append(issue)
 
     return json.dumps({
@@ -469,6 +500,90 @@ async def add_comment(
     }, indent=2)
 
 
+async def _jira_get(client: "httpx.AsyncClient", path: str, params: dict | None = None) -> httpx.Response:
+    return await client.get(
+        f"{JIRA_BASE_URL.rstrip('/')}/rest/api/2{path}",
+        params=params or {},
+        headers={"Accept": "application/json", **_auth_headers()},
+        **_auth_kwarg(),
+    )
+
+
+async def _fetch_create_meta(
+    client: "httpx.AsyncClient", project_key: str, issue_type: str,
+) -> dict:
+    """
+    Return {"name": <issue type name>, "fields": {field_id: meta}} for creating
+    an issue_type issue in project_key, or an error dict.
+
+    Uses the paginated createmeta endpoints (Jira 8.4+; the only ones in Jira
+    9+), falling back to the legacy ?expand=projects.issuetypes.fields form
+    for older servers.
+    """
+    pkey = quote(project_key, safe="")
+    resp = await _jira_get(client, f"/issue/createmeta/{pkey}/issuetypes", {"maxResults": 200})
+
+    if resp.status_code == 404:
+        # Pre-8.4 server: legacy createmeta.
+        resp = await _jira_get(client, "/issue/createmeta", {
+            "projectKeys": project_key,
+            "issuetypeNames": issue_type,
+            "expand": "projects.issuetypes.fields",
+        })
+        resp.raise_for_status()
+        projects = resp.json().get("projects", [])
+        if not projects:
+            return {
+                "error": "not_found",
+                "detail": (
+                    f"No create metadata for project '{project_key}'. Check the key "
+                    "and that you have permission to create issues in it."
+                ),
+            }
+        issuetypes = projects[0].get("issuetypes", [])
+        match = next((it for it in issuetypes
+                      if it.get("name", "").lower() == issue_type.lower()), None)
+        if match is None:
+            return {
+                "error": "issue_type_not_found",
+                "detail": f"Issue type '{issue_type}' is not available in {project_key}.",
+                "available_issue_types": [it.get("name") for it in issuetypes],
+            }
+        return {"name": match.get("name"), "fields": match.get("fields") or {}}
+
+    resp.raise_for_status()
+    body = resp.json()
+    issuetypes = body.get("values") or body.get("issueTypes") or []
+    match = next((it for it in issuetypes
+                  if it.get("name", "").lower() == issue_type.lower()), None)
+    if match is None:
+        return {
+            "error": "issue_type_not_found",
+            "detail": f"Issue type '{issue_type}' is not available in {project_key}.",
+            "available_issue_types": [it.get("name") for it in issuetypes],
+        }
+
+    fields: dict = {}
+    start = 0
+    while True:
+        resp = await _jira_get(
+            client,
+            f"/issue/createmeta/{pkey}/issuetypes/{quote(str(match.get('id')), safe='')}",
+            {"startAt": start, "maxResults": 100},
+        )
+        resp.raise_for_status()
+        page = resp.json()
+        values = page.get("values") or page.get("fields") or []
+        for v in values:
+            fid = v.get("fieldId") or v.get("key")
+            if fid:
+                fields[fid] = v
+        start += len(values)
+        if not values or page.get("isLast", True) or start >= page.get("total", start):
+            break
+    return {"name": match.get("name"), "fields": fields}
+
+
 @mcp.tool()
 async def get_create_fields(
     project_key: str,
@@ -498,23 +613,9 @@ async def get_create_fields(
     if not JIRA_BASE_URL:
         return json.dumps({"error": "JIRA_BASE_URL environment variable is not set."})
 
-    url = f"{JIRA_BASE_URL.rstrip('/')}/rest/api/2/issue/createmeta"
-    params = {
-        "projectKeys": project_key,
-        "issuetypeNames": issue_type,
-        "expand": "projects.issuetypes.fields",
-    }
-
     try:
         async with httpx.AsyncClient(timeout=30, verify=True) as client:
-            resp = await client.get(
-                url,
-                params=params,
-                headers={"Accept": "application/json", **_auth_headers()},
-                **_auth_kwarg(),
-            )
-            resp.raise_for_status()
-            data = resp.json()
+            meta_result = await _fetch_create_meta(client, project_key, issue_type)
     except httpx.HTTPStatusError as e:
         return json.dumps({
             "error": f"Jira returned HTTP {e.response.status_code}",
@@ -523,28 +624,9 @@ async def get_create_fields(
     except httpx.RequestError as e:
         return json.dumps({"error": f"Request failed: {str(e)}"})
 
-    projects = data.get("projects", [])
-    if not projects:
-        return json.dumps({
-            "error": "not_found",
-            "detail": (
-                f"No create metadata for project '{project_key}'. Check the key "
-                "and that you have permission to create issues in it."
-            ),
-        })
-
-    issuetypes = projects[0].get("issuetypes", [])
-    match = next(
-        (it for it in issuetypes
-         if it.get("name", "").lower() == issue_type.lower()),
-        None,
-    )
-    if match is None:
-        return json.dumps({
-            "error": "issue_type_not_found",
-            "detail": f"Issue type '{issue_type}' is not available in {project_key}.",
-            "available_issue_types": [it.get("name") for it in issuetypes],
-        })
+    if "error" in meta_result:
+        return json.dumps(meta_result)
+    match = meta_result
 
     fields_out = []
     for field_id, meta in (match.get("fields") or {}).items():
@@ -587,7 +669,7 @@ async def get_create_fields(
 
     return json.dumps({
         "project": project_key,
-        "issue_type": match.get("name"),
+        "issue_type": match["name"],
         "required_only": required_only,
         "count": len(fields_out),
         "fields": fields_out,

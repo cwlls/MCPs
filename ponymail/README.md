@@ -21,28 +21,43 @@ Set the following environment variable:
 
 | Tool | Description |
 |---|---|
-| `search_emails` | Search emails in a mailing list with optional full-text, date, sender, and subject filters |
-| `get_email` | Retrieve full email content (subject, body, headers, attachments list) by ID |
-| `get_list_stats` | Get participation statistics and word cloud for a mailing list |
-| `list_threads` | List email threads grouped by conversation |
+| `search_emails` | Search emails in a mailing list with optional full-text, month or date-range, sender, subject, and body filters (newest first) |
+| `get_email` | Retrieve full email content (subject, body, message-id, in-reply-to, permalinks, attachments list) by ID |
+| `get_list_stats` | Get email/participant/thread counts and top participants for a list |
+| `list_threads` | List email threads grouped by conversation (with total email count per thread) |
 
-## Claude Desktop / Claude Code
+With no `month` or date range, Ponymail only covers roughly the last 30 days.
 
-Add to your MCP config:
+## Register with Claude Desktop / Claude Code
+
+Claude Desktop (`~/Library/Application Support/Claude/claude_desktop_config.json`) and
+Claude Code (`claude mcp add-json`, or `.mcp.json` in a project) take the same block:
 
 ```json
 {
   "mcpServers": {
     "ponymail": {
-      "command": "uv",
-      "args": ["--directory", "/path/to/MCPs/ponymail", "run", "python", "server.py"],
+      "command": "/opt/homebrew/bin/uv",
+      "args": [
+        "--directory",
+        "/absolute/path/to/MCPs/ponymail",
+        "run",
+        "python",
+        "server.py"
+      ],
       "env": {
-        "PONYMAIL_BASE_URL": "https://lists.example.org"
+        "PONYMAIL_BASE_URL": "https://lists.apache.org"
       }
     }
   }
 }
 ```
+
+- Use the **absolute** path to `uv` (`which uv`); Claude Desktop does not inherit your shell `PATH`.
+- `--directory` makes uv use this folder's `pyproject.toml`, `uv.lock` and `.python-version`
+  no matter which directory the client launches from.
+
+See the [top-level README](../README.md) for the full multi-server setup.
 
 ## Example usage
 

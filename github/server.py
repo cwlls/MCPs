@@ -14,7 +14,7 @@
 
 # /// script
 # dependencies = [
-#   "mcp[cli]>=1.2.0",
+#   "mcp[cli]>=1.2.0,<2",
 #   "httpx>=0.27.0"
 # ]
 # ///
@@ -28,6 +28,7 @@ import base64
 import json
 import logging
 import os
+from urllib.parse import quote
 
 import httpx
 from mcp.server.fastmcp import FastMCP
@@ -57,6 +58,15 @@ async def _get(path: str, params: dict | None = None) -> dict | list:
         resp = await client.get(url, headers=_headers(), params=params or {})
         resp.raise_for_status()
         return resp.json()
+
+
+async def _get_raw(path: str, params: dict | None = None) -> bytes:
+    url = f"{GITHUB_API}{path}"
+    headers = {**_headers(), "Accept": "application/vnd.github.raw+json"}
+    async with httpx.AsyncClient(timeout=60, follow_redirects=True) as client:
+        resp = await client.get(url, headers=headers, params=params or {})
+        resp.raise_for_status()
+        return resp.content
 
 
 def _err(e: Exception) -> str:
@@ -138,7 +148,17 @@ async def get_repo(owner: str, repo: str) -> str:
 
 @mcp.tool()
 async def list_branches(owner: str, repo: str, max_results: int = 100) -> str:
-    """List branches for a GitHub repository."""
+    """
+    List branches for a GitHub repository.
+
+    Args:
+        owner: Repository owner, e.g. 'octocat'
+        repo: Repository name, e.g. 'Hello-World'
+        max_results: Maximum number of branches to return (default 100, max 100)
+
+    Returns:
+        JSON with branch names and head commit SHAs.
+    """
     max_results = min(max(1, max_results), 100)
     try:
         data = await _get(f"/repos/{owner}/{repo}/branches", {"per_page": max_results})
@@ -148,33 +168,60 @@ async def list_branches(owner: str, repo: str, max_results: int = 100) -> str:
     return json.dumps({"count": len(branches), "branches": branches}, indent=2)
 
 @mcp.tool()
-async def get_file(owner: str, repo: str, path: str, ref: str = "") -> str:
+async def get_file(
+    owner: str, repo: str, path: str, ref: str = "", max_bytes: int = 200_000,
+) -> str:
     """
-    Get the contents of a file from a GitHub repository.
+    Get the contents of a file from a GitHub repository, or list a directory.
 
     Args:
         owner: Repository owner, e.g. 'octocat'
         repo: Repository name, e.g. 'Hello-World'
-        path: Path to the file within the repo, e.g. 'src/main.py'
+        path: Path to the file within the repo, e.g. 'src/main.py'.
+              A directory path (or '' for the repo root) returns its entries.
         ref: Branch, tag, or commit SHA (defaults to the repo's default branch)
+        max_bytes: Truncate file content beyond this many bytes (default 200000)
 
     Returns:
-        The decoded file contents as a string, plus metadata.
+        The decoded file contents as a string plus metadata, or a directory listing.
     """
     params = {"ref": ref} if ref else {}
+    api_path = f"/repos/{owner}/{repo}/contents/{quote(path.strip('/'))}"
     try:
-        data = await _get(f"/repos/{owner}/{repo}/contents/{path.lstrip('/')}", params)
+        data = await _get(api_path, params)
     except Exception as e:
         return _err(e)
+
+    # A directory path returns a list of entries rather than a file object.
+    if isinstance(data, list):
+        return json.dumps({
+            "path": path,
+            "type": "dir",
+            "entries": [
+                {"name": d.get("name"), "path": d.get("path"), "type": d.get("type"), "size": d.get("size")}
+                for d in data
+            ],
+        }, indent=2)
 
     if data.get("type") != "file":
         return json.dumps({"error": f"Path is not a file (type={data.get('type')})"})
 
-    content = base64.b64decode(data["content"]).decode("utf-8", errors="replace")
+    if data.get("content") or data.get("size", 0) == 0:
+        raw = base64.b64decode(data.get("content", ""))
+    else:
+        # Files over 1 MB come back with empty content; fetch the raw bytes instead.
+        try:
+            raw = await _get_raw(api_path, params)
+        except Exception as e:
+            return _err(e)
+
+    truncated = len(raw) > max_bytes
+    content = raw[:max_bytes].decode("utf-8", errors="replace")
     return json.dumps({
         "path": data["path"],
         "sha": data["sha"],
         "size": data["size"],
+        "truncated": truncated,
         "content": content,
     }, indent=2)
 

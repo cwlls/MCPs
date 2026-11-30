@@ -48,23 +48,36 @@ uv sync
 |----------|----------|-------------|
 | `SLACK_TOKEN` | Yes | User OAuth Token (`xoxp-`) or Bot Token (`xoxb-`) |
 
-### 4. Claude Code configuration
+### 4. Register with Claude Desktop / Claude Code
 
-Add to your `.claude/settings.json` MCP block:
+Claude Desktop (`~/Library/Application Support/Claude/claude_desktop_config.json`) and
+Claude Code (`claude mcp add-json`, or `.mcp.json` in a project) take the same block:
 
 ```json
 {
   "mcpServers": {
     "slack": {
-      "command": "uv",
-      "args": ["run", "--project", "/path/to/MCPs/slack", "python", "server.py"],
+      "command": "/opt/homebrew/bin/uv",
+      "args": [
+        "--directory",
+        "/absolute/path/to/MCPs/slack",
+        "run",
+        "python",
+        "server.py"
+      ],
       "env": {
-        "SLACK_TOKEN": "xoxp-your-token-here"
+        "SLACK_TOKEN": "xoxp-your-token"
       }
     }
   }
 }
 ```
+
+- Use the **absolute** path to `uv` (`which uv`); Claude Desktop does not inherit your shell `PATH`.
+- `--directory` makes uv use this folder's `pyproject.toml`, `uv.lock` and `.python-version`
+  no matter which directory the client launches from.
+
+See the [top-level README](../README.md) for the full multi-server setup.
 
 ### 5. Run manually (for testing)
 

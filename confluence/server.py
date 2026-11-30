@@ -14,7 +14,7 @@
 
 # /// script
 # dependencies = [
-#   "mcp[cli]>=1.2.0",
+#   "mcp[cli]>=1.2.0,<2",
 #   "httpx>=0.27.0"
 # ]
 # ///
@@ -24,6 +24,7 @@ Confluence MCP Server
 Read-only access to Confluence pages and spaces over stdio transport for use with Claude Code.
 """
 
+import html
 import os
 import json
 import re
@@ -60,6 +61,7 @@ def _auth_kwarg() -> dict:
 def _strip_tags(text: str) -> str:
     """Remove XML/HTML tags and collapse whitespace for readable plain text."""
     text = re.sub(r"<[^>]+>", " ", text)
+    text = html.unescape(text)
     text = re.sub(r"\s+", " ", text).strip()
     return text
 
@@ -148,12 +150,13 @@ async def search_pages(
 
 
 @mcp.tool()
-async def get_page(page_id: str) -> str:
+async def get_page(page_id: str, max_chars: int = 100_000) -> str:
     """
     Get the full content of a Confluence page by its ID.
 
     Args:
         page_id: The numeric page ID (visible in the page URL or from search results).
+        max_chars: Truncate the plain-text body beyond this many characters (default 100000).
 
     Returns:
         JSON string with the page title, metadata, and plain-text body content.
@@ -186,8 +189,10 @@ async def get_page(page_id: str) -> str:
         "last_modified_by": ((data.get("version") or {}).get("by") or {}).get("displayName"),
         "ancestors": [a.get("title") for a in data.get("ancestors", [])],
         "child_pages": children,
-        "body": _strip_tags(raw_body),
     }
+    body = _strip_tags(raw_body)
+    result["body_truncated"] = len(body) > max_chars
+    result["body"] = body[:max_chars]
 
     return json.dumps(result, indent=2)
 
@@ -230,8 +235,8 @@ async def list_spaces(
         })
 
     return json.dumps({
-        "total": data.get("limit", len(spaces)),
         "count": len(spaces),
+        "has_more": bool((data.get("_links") or {}).get("next")),
         "spaces": spaces,
     }, indent=2)
 

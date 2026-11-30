@@ -14,7 +14,7 @@
 
 # /// script
 # dependencies = [
-#   "mcp[cli]>=1.2.0",
+#   "mcp[cli]>=1.2.0,<2",
 #   "httpx>=0.27.0"
 # ]
 # ///
@@ -28,7 +28,7 @@ Note: search_messages requires a User Token with the search:read scope.
 import json
 import logging
 import os
-from datetime import datetime
+from datetime import datetime, timezone
 
 import httpx
 from mcp.server.fastmcp import FastMCP
@@ -74,9 +74,32 @@ def _ts_to_iso(ts: str | None) -> str | None:
     if not ts:
         return None
     try:
-        return datetime.utcfromtimestamp(float(ts)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    except (ValueError, OSError):
+        return datetime.fromtimestamp(float(ts), tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    except (ValueError, OSError, OverflowError):
         return ts
+
+
+async def _resolve_channel(channel: str) -> str:
+    """
+    Accept a channel ID or a name ('#general' / 'general') and return the ID.
+    Slack's conversations.* methods only take IDs, so names are looked up via
+    conversations.list (paged).
+    """
+    name = channel.lstrip("#")
+    if not channel.startswith("#") and name[:1] in ("C", "G", "D") and name.isupper():
+        return name  # already looks like an ID
+    cursor = ""
+    while True:
+        params = {"types": "public_channel,private_channel", "limit": 1000, "exclude_archived": "true"}
+        if cursor:
+            params["cursor"] = cursor
+        data = await _get("conversations.list", params)
+        for c in data.get("channels", []):
+            if c.get("name") == name:
+                return c["id"]
+        cursor = (data.get("response_metadata") or {}).get("next_cursor", "")
+        if not cursor:
+            raise RuntimeError(f"channel_not_found: no channel named '{name}' visible to this token")
 
 
 # ---------------------------------------------------------------------------
@@ -156,12 +179,18 @@ async def list_channels(
         JSON list of channels with id, name, topic, purpose, and member count.
     """
     max_results = min(max(1, max_results), 1000)
+    raw: list[dict] = []
+    cursor = ""
     try:
-        data = await _get("conversations.list", {
-            "types": types,
-            "limit": max_results,
-            "exclude_archived": "true",
-        })
+        while len(raw) < max_results:
+            params = {"types": types, "limit": 200, "exclude_archived": "true"}
+            if cursor:
+                params["cursor"] = cursor
+            data = await _get("conversations.list", params)
+            raw.extend(data.get("channels", []))
+            cursor = (data.get("response_metadata") or {}).get("next_cursor", "")
+            if not cursor:
+                break
     except Exception as e:
         return _err(e)
 
@@ -176,7 +205,7 @@ async def list_channels(
             "topic": (c.get("topic") or {}).get("value") or None,
             "purpose": (c.get("purpose") or {}).get("value") or None,
         }
-        for c in data.get("channels", [])
+        for c in raw[:max_results]
     ]
     return json.dumps({"count": len(channels), "channels": channels}, indent=2)
 
@@ -202,12 +231,12 @@ async def get_channel_history(
         JSON list of messages with author, text, timestamp, and thread info.
     """
     max_results = min(max(1, max_results), 200)
-    params: dict = {"channel": channel, "limit": max_results}
-    if oldest:
-        params["oldest"] = oldest
-    if latest:
-        params["latest"] = latest
     try:
+        params: dict = {"channel": await _resolve_channel(channel), "limit": max_results}
+        if oldest:
+            params["oldest"] = oldest
+        if latest:
+            params["latest"] = latest
         data = await _get("conversations.history", params)
     except Exception as e:
         return _err(e)
@@ -238,7 +267,7 @@ async def get_thread(channel: str, thread_ts: str, max_results: int = 100) -> st
     Retrieve all replies in a Slack message thread.
 
     Args:
-        channel: Channel ID containing the thread (e.g. 'C012AB3CD')
+        channel: Channel ID (e.g. 'C012AB3CD') or name (e.g. '#general') containing the thread
         thread_ts: Timestamp of the parent message (e.g. '1609459200.000100').
                    This is the thread_ts value returned by other tools.
         max_results: Maximum number of replies to return (default 100, max 200)
@@ -249,7 +278,7 @@ async def get_thread(channel: str, thread_ts: str, max_results: int = 100) -> st
     max_results = min(max(1, max_results), 200)
     try:
         data = await _get("conversations.replies", {
-            "channel": channel,
+            "channel": await _resolve_channel(channel),
             "ts": thread_ts,
             "limit": max_results,
         })

@@ -8,7 +8,8 @@ Read-only MCP server for GitHub, authenticated via a Personal Access Token (PAT)
 |------|-------------|
 | `search_repos` | Search repositories by query |
 | `get_repo` | Get metadata for a single repository |
-| `get_file` | Retrieve the contents of a file |
+| `list_branches` | List branches with head SHAs |
+| `get_file` | Retrieve a file's contents (raw fetch for files >1 MB), or list a directory |
 | `list_issues` | List issues (filterable by state and labels) |
 | `get_issue` | Get full details for a single issue |
 | `list_pull_requests` | List pull requests (filterable by state) |
@@ -36,23 +37,36 @@ uv sync
 
 *Unauthenticated access works for public repos at a lower rate limit.
 
-### 4. Claude Code configuration
+### 4. Register with Claude Desktop / Claude Code
 
-Add to your `claude_desktop_config.json` (or `.claude/settings.json` MCP block):
+Claude Desktop (`~/Library/Application Support/Claude/claude_desktop_config.json`) and
+Claude Code (`claude mcp add-json`, or `.mcp.json` in a project) take the same block:
 
 ```json
 {
   "mcpServers": {
     "github": {
-      "command": "uv",
-      "args": ["run", "--project", "/path/to/MCPs/github", "python", "server.py"],
+      "command": "/opt/homebrew/bin/uv",
+      "args": [
+        "--directory",
+        "/absolute/path/to/MCPs/github",
+        "run",
+        "python",
+        "server.py"
+      ],
       "env": {
-        "GITHUB_PAT": "<your-token>"
+        "GITHUB_PAT": "github_pat_your-token"
       }
     }
   }
 }
 ```
+
+- Use the **absolute** path to `uv` (`which uv`); Claude Desktop does not inherit your shell `PATH`.
+- `--directory` makes uv use this folder's `pyproject.toml`, `uv.lock` and `.python-version`
+  no matter which directory the client launches from.
+
+See the [top-level README](../README.md) for the full multi-server setup.
 
 ### 5. Run manually (for testing)
 

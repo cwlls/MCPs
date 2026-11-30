@@ -14,7 +14,7 @@
 
 # /// script
 # dependencies = [
-#   "mcp[cli]>=1.2.0",
+#   "mcp[cli]>=1.2.0,<2",
 #   "httpx>=0.27.0"
 # ]
 # ///
@@ -27,6 +27,7 @@ Read-only access to a Ponymail Foal mailing list archive.
 import json
 import logging
 import os
+from datetime import date, datetime, timezone
 
 import httpx
 from mcp.server.fastmcp import FastMCP
@@ -64,6 +65,32 @@ def _err(e: Exception) -> str:
     return json.dumps({"error": str(e)})
 
 
+def _epoch_to_iso(epoch) -> str | None:
+    """Convert a Ponymail epoch (int or numeric string) to ISO-8601 UTC."""
+    try:
+        return datetime.fromtimestamp(int(epoch), tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+
+
+def _date_param(month: str, date_from: str, date_to: str) -> str | None:
+    """
+    Build Ponymail Foal's `d` parameter. Foal does not accept separate
+    dfrom/dto query params; ranges are encoded as d=dfr=YYYY-MM-DD|dto=YYYY-MM-DD
+    and both ends are required (a one-sided range is silently ignored).
+    """
+    if date_from or date_to:
+        dfr = date_from or "1990-01-01"
+        dto = date_to or date.today().isoformat()
+        return f"dfr={dfr}|dto={dto}"
+    return month or None
+
+
+def _count_thread(node: dict) -> int:
+    """Count a thread node and all nested replies."""
+    return 1 + sum(_count_thread(c) for c in node.get("children", []))
+
+
 # ---------------------------------------------------------------------------
 # Tools
 # ---------------------------------------------------------------------------
@@ -91,21 +118,24 @@ async def search_emails(
         month: Restrict to a specific month in yyyy-mm format, e.g. '2024-03'
         date_from: Start date in yyyy-mm-dd format, e.g. '2024-01-01'
         date_to: End date in yyyy-mm-dd format, e.g. '2024-03-31'
+                 (date_from/date_to take precedence over month; if only one
+                 end is given the other defaults to 1990-01-01 / today)
         from_filter: Filter by sender email address
         subject_filter: Filter by words in the subject line
         body_filter: Filter by words in the email body
-        max_results: Maximum number of emails to return (default 50)
+        max_results: Maximum number of emails to return (default 50, max 500)
+
+    Note: with no month or date range, Ponymail searches only the last ~30 days.
 
     Returns:
-        JSON with matching emails and basic statistics.
+        JSON with matching emails (newest first) and basic statistics.
     """
+    max_results = min(max(1, max_results), 500)
     params: dict = {
         "list": list_name,
         "domain": domain,
         "q": query or None,
-        "d": month or None,
-        "dfrom": date_from or None,
-        "dto": date_to or None,
+        "d": _date_param(month, date_from, date_to),
         "header_from": from_filter or None,
         "header_subject": subject_filter or None,
         "header_body": body_filter or None,
@@ -115,17 +145,17 @@ async def search_emails(
     except Exception as e:
         return _err(e)
 
-    emails_raw = data.get("emails", [])[:max_results]
+    emails_raw = sorted(data.get("emails", []), key=lambda e: e.get("epoch") or 0, reverse=True)
     emails = [
         {
-            "id": e.get("id"),
+            "id": e.get("id") or e.get("mid"),
             "subject": e.get("subject"),
             "from": e.get("from"),
-            "date": e.get("date"),
-            "list": e.get("list"),
-            "list_raw": e.get("list_raw"),
+            "date": _epoch_to_iso(e.get("epoch")),
+            "list": e.get("list_raw") or e.get("list"),
+            "snippet": e.get("body"),
         }
-        for e in emails_raw
+        for e in emails_raw[:max_results]
     ]
     return json.dumps({
         "hits": data.get("hits", len(emails)),
@@ -153,13 +183,16 @@ async def get_email(email_id: str) -> str:
     email = data.get("email", data)
     return json.dumps({
         "id": email.get("id") or email.get("mid"),
+        "message_id": email.get("message-id"),
+        "in_reply_to": email.get("in-reply-to"),
         "subject": email.get("subject"),
         "from": email.get("from"),
         "to": email.get("to"),
-        "date": email.get("date"),
-        "list": email.get("list"),
+        "cc": email.get("cc") or None,
+        "date": _epoch_to_iso(email.get("epoch")) or email.get("date"),
+        "list": email.get("list_raw") or email.get("list"),
+        "permalinks": email.get("permalinks"),
         "body": email.get("body"),
-        "headers": email.get("headers"),
         "attachments": [
             {"name": a.get("name"), "content_type": a.get("content-type"), "hash": a.get("hash")}
             for a in email.get("attachments", [])
@@ -179,15 +212,15 @@ async def get_list_stats(
     Args:
         list_name: Mailing list name or prefix, e.g. 'dev'
         domain: Domain for the mailing list, e.g. 'httpd.apache.org'
-        month: Restrict to a specific month in yyyy-mm format; defaults to the current month
+        month: Restrict to a specific month in yyyy-mm format; defaults to the last ~30 days
 
     Returns:
-        JSON with email count, top participants, and word cloud data.
+        JSON with email/participant/thread counts, top participants, and the
+        list's archive span (first/last month).
     """
     params: dict = {
         "list": list_name,
         "domain": domain,
-        "quick": "true",
         "d": month or None,
     }
     try:
@@ -197,9 +230,11 @@ async def get_list_stats(
 
     return json.dumps({
         "hits": data.get("hits", 0),
-        "participants": data.get("participants", []),
-        "wordcloud": data.get("cloud", {}),
-        "lists": data.get("lists", {}),
+        "num_participants": data.get("numparts"),
+        "num_threads": data.get("no_threads"),
+        "top_participants": data.get("participants", []),
+        "first_month": f"{data.get('firstYear')}-{data.get('firstMonth'):02d}" if data.get("firstYear") and data.get("firstMonth") else None,
+        "last_month": f"{data.get('lastYear')}-{data.get('lastMonth'):02d}" if data.get("lastYear") and data.get("lastMonth") else None,
     }, indent=2)
 
 
@@ -219,11 +254,14 @@ async def list_threads(
         domain: Domain for the mailing list, e.g. 'httpd.apache.org'
         month: Restrict to a specific month in yyyy-mm format
         query: Optional full-text search query to filter threads
-        max_results: Maximum number of threads to return (default 30)
+        max_results: Maximum number of threads to return (default 30, max 500)
+
+    Note: with no month, Ponymail covers only the last ~30 days.
 
     Returns:
-        JSON with thread summaries including subject, participant count, and reply count.
+        JSON with thread summaries: subject, root email id, total email count, sender, date.
     """
+    max_results = min(max(1, max_results), 500)
     params: dict = {
         "list": list_name,
         "domain": domain,
@@ -240,14 +278,14 @@ async def list_threads(
 
     threads = []
     for thread in thread_struct[:max_results]:
-        root_id = thread.get("tid") or (thread.get("emails", [{}])[0].get("id") if thread.get("emails") else None)
+        root_id = thread.get("tid")
         root_email = emails_by_id.get(root_id, {})
         threads.append({
             "subject": root_email.get("subject") or thread.get("subject"),
             "root_id": root_id,
-            "emails": len(thread.get("children", [])) + 1,
+            "emails": _count_thread(thread),
             "from": root_email.get("from"),
-            "date": root_email.get("date"),
+            "date": _epoch_to_iso(root_email.get("epoch") or thread.get("epoch")),
         })
 
     return json.dumps({

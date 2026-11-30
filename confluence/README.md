@@ -33,24 +33,37 @@ CONFLUENCE_PAT=your_token \
 uv run python server.py
 ```
 
-## Claude Code integration
+## Register with Claude Desktop / Claude Code
 
-Add to `.claude/settings.json` (or global settings):
+Claude Desktop (`~/Library/Application Support/Claude/claude_desktop_config.json`) and
+Claude Code (`claude mcp add-json`, or `.mcp.json` in a project) take the same block:
 
 ```json
 {
   "mcpServers": {
     "confluence": {
-      "command": "uv",
-      "args": ["run", "python", "/path/to/confluence/server.py"],
+      "command": "/opt/homebrew/bin/uv",
+      "args": [
+        "--directory",
+        "/absolute/path/to/MCPs/confluence",
+        "run",
+        "python",
+        "server.py"
+      ],
       "env": {
-        "CONFLUENCE_BASE_URL": "https://confluence.yourcompany.com",
-        "CONFLUENCE_PAT": "your_token"
+        "CONFLUENCE_BASE_URL": "https://cwiki.apache.org/confluence",
+        "CONFLUENCE_PAT": "your-token"
       }
     }
   }
 }
 ```
+
+- Use the **absolute** path to `uv` (`which uv`); Claude Desktop does not inherit your shell `PATH`.
+- `--directory` makes uv use this folder's `pyproject.toml`, `uv.lock` and `.python-version`
+  no matter which directory the client launches from.
+
+See the [top-level README](../README.md) for the full multi-server setup.
 
 ## CQL examples
 
