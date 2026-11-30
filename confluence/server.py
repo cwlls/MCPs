@@ -14,7 +14,7 @@
 
 # /// script
 # dependencies = [
-#   "mcp[cli]>=1.2.0,<2",
+#   "mcp[cli]>=2.3.0,<3",
 #   "httpx>=0.27.0"
 # ]
 # ///
@@ -30,7 +30,7 @@ import json
 import re
 import logging
 import httpx
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 
 # --- Configuration via environment variables ---
 CONFLUENCE_BASE_URL = os.environ.get("CONFLUENCE_BASE_URL", "")  # e.g. https://confluence.yourcompany.com
@@ -41,7 +41,7 @@ CONFLUENCE_PAT = os.environ.get("CONFLUENCE_PAT", "")            # alternative: 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("confluence-mcp")
 
-mcp = FastMCP("confluence-server")
+mcp = MCPServer("confluence-server")
 
 
 def _auth_headers() -> dict[str, str]:

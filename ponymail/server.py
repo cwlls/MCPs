@@ -14,7 +14,7 @@
 
 # /// script
 # dependencies = [
-#   "mcp[cli]>=1.2.0,<2",
+#   "mcp[cli]>=2.3.0,<3",
 #   "httpx>=0.27.0"
 # ]
 # ///
@@ -30,14 +30,14 @@ import os
 from datetime import date, datetime, timezone
 
 import httpx
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 
 PONYMAIL_BASE_URL = os.environ.get("PONYMAIL_BASE_URL", "").rstrip("/")
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("ponymail-mcp")
 
-mcp = FastMCP("ponymail-server")
+mcp = MCPServer("ponymail-server")
 
 
 def _base() -> str:

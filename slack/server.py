@@ -14,7 +14,7 @@
 
 # /// script
 # dependencies = [
-#   "mcp[cli]>=1.2.0,<2",
+#   "mcp[cli]>=2.3.0,<3",
 #   "httpx>=0.27.0"
 # ]
 # ///
@@ -31,7 +31,7 @@ import os
 from datetime import datetime, timezone
 
 import httpx
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 
 SLACK_TOKEN = os.environ.get("SLACK_TOKEN", "")
 SLACK_API = "https://slack.com/api"
@@ -39,7 +39,7 @@ SLACK_API = "https://slack.com/api"
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("slack-mcp")
 
-mcp = FastMCP("slack-server")
+mcp = MCPServer("slack-server")
 
 
 def _headers() -> dict[str, str]:

@@ -14,7 +14,7 @@
 
 # /// script
 # dependencies = [
-#   "mcp[cli]>=1.2.0,<2",
+#   "mcp[cli]>=2.3.0,<3",
 #   "httpx>=0.27.0"
 # ]
 # ///
@@ -35,7 +35,7 @@ from collections import deque
 from urllib.parse import quote
 
 import httpx
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 
 # --- Configuration via environment variables ---
 JIRA_BASE_URL = os.environ.get("JIRA_BASE_URL", "")          # e.g. https://jira.yourcompany.com
@@ -57,7 +57,7 @@ JIRA_CONFIRM_TTL = int(os.environ.get("JIRA_CONFIRM_TTL", "300"))
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("jira-mcp")
 
-mcp = FastMCP("jira-server")
+mcp = MCPServer("jira-server")
 
 
 def _auth_headers() -> dict[str, str]:

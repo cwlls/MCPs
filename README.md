@@ -17,7 +17,7 @@ All servers are read-only except Jira's write tools. Each of those returns a pre
 ## Conventions
 
 - **Runtime**: Python 3.12 (pinned per server in `.python-version`), managed with `uv`
-- **Framework**: `FastMCP` from `mcp.server.fastmcp` — `mcp` is pinned `<2` (2.x renamed FastMCP)
+- **Framework**: `MCPServer` from `mcp.server.mcpserver` (`mcp[cli]>=2.3.0,<3`; this was `FastMCP` in 1.x)
 - **Transport**: stdio
 - **Auth/config**: environment variables only
 - **HTTP client**: `httpx` (async)
@@ -105,7 +105,7 @@ cd ponymail && PONYMAIL_BASE_URL=https://lists.apache.org uv run mcp dev server.
 ## Adding a new server
 
 1. Create a subdirectory: `<name>/`
-2. Add `server.py`, `pyproject.toml` (with `mcp[cli]>=1.2.0,<2`), `.python-version`, and `README.md`
-3. Use `@mcp.tool()` to expose tools; accept all config via env vars
+2. Add `server.py`, `pyproject.toml` (with `mcp[cli]>=2.3.0,<3`, `httpx`, and `requires-python >=3.11`), `.python-version`, and `README.md`
+3. Create `mcp = MCPServer("<name>-server")` and use `@mcp.tool()` to expose tools; accept all config via env vars
 4. Run `uv lock` to generate the lockfile
 5. Update this README and `CLAUDE.md`

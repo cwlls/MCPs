@@ -8,7 +8,7 @@ Each MCP lives in its own subdirectory with a self-contained Python package (pyp
 
 ```
 <name>/
-  server.py        # FastMCP server entry point
+  server.py        # MCPServer entry point
   pyproject.toml   # package metadata and deps
   uv.lock          # locked dependency tree
   .python-version  # pins the interpreter uv uses (3.12)
@@ -17,8 +17,9 @@ Each MCP lives in its own subdirectory with a self-contained Python package (pyp
 
 ## Conventions
 
-- **Runtime**: Python 3.12 (`.python-version`; `requires-python >=3.10`), managed with `uv`
-- **Framework**: `mcp[cli]>=1.2.0,<2` with `FastMCP` from `mcp.server.fastmcp` — keep the `<2` pin (in pyproject and the PEP 723 header) until servers are migrated; mcp 2.x removed `mcp.server.fastmcp`
+- **Runtime**: Python 3.12 (`.python-version`; `requires-python >=3.11`, the mcp 2.x minimum), managed with `uv`
+- **Framework**: `mcp[cli]>=2.3.0,<3` (in pyproject and the PEP 723 header) with `MCPServer` from `mcp.server.mcpserver`. `mcp.server.fastmcp`/`FastMCP` is the 1.x API and no longer exists. List `httpx` as a direct dependency, because mcp 2.x no longer pulls it in
+- **Tool errors**: return an error JSON string, or raise `ToolError` (`mcp.server.mcpserver.exceptions`). In 2.x the client sees only a generic "Error executing tool" for any other exception
 - **Transport**: stdio; clients launch servers as `uv --directory <abs path>/<name> run python server.py`
 - **Auth/config**: environment variables only — no hardcoded secrets, no config files
 - **HTTP client**: `httpx` (async)
@@ -27,7 +28,7 @@ Each MCP lives in its own subdirectory with a self-contained Python package (pyp
 
 1. Create a new subdirectory: `<name>/`
 2. Add `pyproject.toml`, `.python-version`, `server.py`, and a `README.md`, then `uv lock`
-3. Use `FastMCP` and expose tools with `@mcp.tool()`
+3. Create `mcp = MCPServer("<name>-server")` and expose tools with `@mcp.tool()`
 4. Accept all credentials/config via environment variables
 
 ## Current servers

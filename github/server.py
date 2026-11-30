@@ -14,7 +14,7 @@
 
 # /// script
 # dependencies = [
-#   "mcp[cli]>=1.2.0,<2",
+#   "mcp[cli]>=2.3.0,<3",
 #   "httpx>=0.27.0"
 # ]
 # ///
@@ -31,7 +31,7 @@ import os
 from urllib.parse import quote
 
 import httpx
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 
 GITHUB_PAT = os.environ.get("GITHUB_PAT", "")
 GITHUB_API = "https://api.github.com"
@@ -39,7 +39,7 @@ GITHUB_API = "https://api.github.com"
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("github-mcp")
 
-mcp = FastMCP("github-server")
+mcp = MCPServer("github-server")
 
 
 def _headers() -> dict[str, str]:
